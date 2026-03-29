@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Bank Manager | Admin View</title>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 40px; }
+    .container { max-width: 1000px; margin: auto; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; }
+    .stat-card { background: #1e293b; padding: 25px; border-radius: 15px; border: 1px solid #334155; }
+    .stat-card h3 { margin: 0; color: #94a3b8; font-size: 14px; text-transform: uppercase; }
+    .stat-card .val { font-size: 32px; font-weight: bold; margin-top: 10px; color: #38bdf8; }
+
+    table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 15px; overflow: hidden; }
+    th { text-align: left; padding: 15px; background: #334155; color: #cbd5e1; }
+    td { padding: 15px; border-top: 1px solid #334155; font-family: monospace; font-size: 13px; }
+    .btn-refresh { background: #38bdf8; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    .btn-refresh:hover { background: #0ea5e9; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+    <h1>Bank Manager Admin</h1>
+    <button class="btn-refresh" onclick="loadBankData()">🔄 Refresh Chain Data</button>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <h3>Total Program-Owned Account Lamports</h3>
+      <div class="val" id="totalVault">0.00 SOL</div>
+    </div>
+    <div class="stat-card">
+      <h3>Total User Accounts</h3>
+      <div class="val" id="userCount">0</div>
+    </div>
+  </div>
+
+  <h2>User Data Accounts</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Account Pubkey</th>
+        <th>Lamports</th>
+        <th>Stored User</th>
+        <th>Stored Balance</th>
+      </tr>
+    </thead>
+    <tbody id="accountTableBody"></tbody>
+  </table>
+</div>
+
+<script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.min.js"></script>
+<script>
+  const PROGRAM_ID = new solanaWeb3.PublicKey("95imy5UQWxMWZoeXjEwDBhxNetUAGJCGkPko4sArvcc3");
+  const connection = new solanaWeb3.Connection("http://127.0.0.1:8899", "confirmed");
+
+  function readU64LE(bytes, offset) {
+    let value = 0n;
+    for (let i = 0; i < 8; i++) {
+      value |= BigInt(bytes[offset + i]) << (8n * BigInt(i));
+    }
+    return value;
+  }
+
+  function decodeBankAccount(data) {
+    const bytes = Uint8Array.from(data);
+
+    if (bytes.length < 48) {
+      throw new Error("Account data too short to be a BankAccount");
+    }
+
+    // Anchor account layout:
+    // 0..8   discriminator
+    // 8..40  Pubkey owner/user
+    // 40..48 u64 balance
+    const userBytes = bytes.slice(8, 40);
+    const balance = readU64LE(bytes, 40);
+
+    return {
+      user: new solanaWeb3.PublicKey(userBytes).toBase58(),
+      balance: balance.toString(),
+    };
+  }
+
+  async function loadBankData() {
+    try {
+      const accounts = await connection.getProgramAccounts(PROGRAM_ID);
+
+      document.getElementById("userCount").innerText = accounts.length;
+
+      let totalLamports = 0;
+      const tableBody = document.getElementById("accountTableBody");
+      tableBody.innerHTML = "";
+
+      for (const account of accounts) {
+        totalLamports += account.account.lamports;
+
+        let decodedUser = "decode failed";
+        let decodedBalance = "-";
+
+        try {
+          const decoded = decodeBankAccount(account.account.data);
+          decodedUser = decoded.user;
+          decodedBalance = decoded.balance;
+        } catch (e) {
+          console.warn("Could not decode account", account.pubkey.toBase58(), e);
+        }
+
+        const row = `
+          <tr>
+            <td>${account.pubkey.toBase58()}</td>
+            <td>${account.account.lamports}</td>
+            <td>${decodedUser}</td>
+            <td>${decodedBalance}</td>
+          </tr>
+        `;
+        tableBody.innerHTML += row;
+      }
+
+      document.getElementById("totalVault").innerText =
+        (totalLamports / 1e9).toFixed(4) + " SOL";
+    } catch (err) {
+      console.error("Failed to fetch bank data:", err);
+      alert("Failed to fetch bank data. Check local validator and deployed program.");
+    }
+  }
+
+  loadBankData();
+</script>
+</body>
+</html>

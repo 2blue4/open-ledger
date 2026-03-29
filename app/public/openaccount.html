@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Bank Account</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 40px 20px;
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+
+    h1 {
+      margin-top: 0;
+    }
+
+    button {
+      background: #22c55e;
+      color: #08110a;
+      border: none;
+      padding: 12px 18px;
+      font-size: 15px;
+      font-weight: bold;
+      border-radius: 10px;
+      cursor: pointer;
+      margin-right: 10px;
+      margin-bottom: 10px;
+    }
+
+    .card {
+      margin-top: 18px;
+      padding: 16px;
+      border-radius: 12px;
+      background: #334155;
+      display: none;
+    }
+
+    .label {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 6px;
+    }
+
+    .value {
+      font-family: monospace;
+      word-break: break-all;
+      font-size: 14px;
+      color: #f8fafc;
+    }
+
+    .status {
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 10px;
+      display: none;
+      font-weight: bold;
+    }
+
+    .success {
+      background: #14532d;
+      color: #dcfce7;
+    }
+
+    .error {
+      background: #7f1d1d;
+      color: #fee2e2;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Open Bank Account</h1>
+
+    <button id="connectBtn">Connect Wallet</button>
+    <button id="initBtn">Initialize Bank Account</button>
+
+    <div id="walletInfo" class="card">
+      <div class="label">Connected Wallet</div>
+      <div id="userAddress" class="value"></div>
+    </div>
+
+    <div id="newAccountInfo" class="card">
+      <div class="label">New Bank Account Address</div>
+      <div id="bankAddressDisplay" class="value"></div>
+    </div>
+
+    <div id="statusBox" class="status"></div>
+  </div>
+
+  <script src="https://bundle.run/buffer@6.0.3"></script>
+  <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.min.js"></script>
+
+  <script>
+    window.Buffer = window.buffer.Buffer;
+
+    const PROGRAM_ID = new window.solanaWeb3.PublicKey(
+      "95imy5UQWxMWZoeXjEwDBhxNetUAGJCGkPko4sArvcc3"
+    );
+
+    const connection = new window.solanaWeb3.Connection(
+      "http://127.0.0.1:8899",
+      "confirmed"
+    );
+
+    let wallet = null;
+
+    document.getElementById("connectBtn").addEventListener("click", async () => {
+      try {
+        const provider = window.backpack?.solana || window.solana;
+
+        if (!provider) {
+          showStatus("Wallet not found. Install Backpack or Phantom.", true);
+          return;
+        }
+
+        await provider.connect();
+        wallet = provider;
+
+        document.getElementById("userAddress").innerText = wallet.publicKey.toString();
+        document.getElementById("walletInfo").style.display = "block";
+        document.getElementById("connectBtn").innerText = "Connected";
+
+        showStatus("Wallet connected.", false);
+      } catch (err) {
+        console.error(err);
+        showStatus(err.message || "Failed to connect wallet.", true);
+      }
+    });
+
+    document.getElementById("initBtn").addEventListener("click", async () => {
+      if (!wallet) {
+        showStatus("Connect wallet first.", true);
+        return;
+      }
+
+      try {
+        showStatus("Requesting signature...", false);
+
+        const newBankAccount = window.solanaWeb3.Keypair.generate();
+
+        const discriminator = Buffer.from([175, 175, 109, 31, 13, 152, 155, 237]);
+
+        const instruction = new window.solanaWeb3.TransactionInstruction({
+          keys: [
+            {
+              pubkey: newBankAccount.publicKey,
+              isSigner: true,
+              isWritable: true
+            },
+            {
+              pubkey: wallet.publicKey,
+              isSigner: true,
+              isWritable: true
+            },
+            {
+              pubkey: window.solanaWeb3.SystemProgram.programId,
+              isSigner: false,
+              isWritable: false
+            }
+          ],
+          programId: PROGRAM_ID,
+          data: discriminator
+        });
+
+        const tx = new window.solanaWeb3.Transaction().add(instruction);
+        tx.feePayer = wallet.publicKey;
+
+        const latestBlockhash = await connection.getLatestBlockhash();
+        tx.recentBlockhash = latestBlockhash.blockhash;
+
+        tx.partialSign(newBankAccount);
+
+        const signedTx = await wallet.signTransaction(tx);
+        const signature = await connection.sendRawTransaction(signedTx.serialize());
+
+        await connection.confirmTransaction({
+          signature,
+          blockhash: latestBlockhash.blockhash,
+          lastValidBlockHeight: latestBlockhash.lastValidBlockHeight
+        });
+
+        document.getElementById("bankAddressDisplay").innerText =
+          newBankAccount.publicKey.toString();
+        document.getElementById("newAccountInfo").style.display = "block";
+
+        showStatus("Bank account created.", false);
+      } catch (err) {
+        console.error(err);
+        showStatus(err.message || "Transaction failed.", true);
+      }
+    });
+
+    function showStatus(msg, isError) {
+      const box = document.getElementById("statusBox");
+      box.innerText = msg;
+      box.style.display = "block";
+      box.className = "status " + (isError ? "error" : "success");
+    }
+  </script>
+</body>
+</html>
